@@ -36,6 +36,51 @@ const START = Date.UTC(2026, 11, 21, 19, 0, 0);
 const ALBUM_AT = Date.UTC(2026, 11, 24, 21, 0, 0);
 
 const $ = id => document.getElementById(id), p2 = n => String(n).padStart(2, '0');
+const STEP_KEY = 'yg_steps_v1', NICK_KEY = 'yg_pass_nick_v1';
+const STEP_GLOW = ['yarmaley','vrncc'], STEP_TIMER = [0,1,2,3];
+const STEP_CITIES = ['Пенза','Мехико','Вена','Бухарест','София','Каир','Рига','Тель-Авив','Токио'];
+let storageProblem = false, storageWarningShown = false, showStorageWarning = () => {}, syncGate = () => {};
+function storageFailure(action,error){
+  if(!storageProblem)console.warn(action,error);
+  storageProblem=true;showStorageWarning();
+}
+function storageGet(key){
+  try{return localStorage.getItem(key)}
+  catch(error){storageFailure('Не удалось прочитать прогресс из хранилища браузера.',error);return null}
+}
+function storageSet(key,value){
+  try{localStorage.setItem(key,value);return true}
+  catch(error){storageFailure('Не удалось сохранить прогресс в хранилище браузера.',error);return false}
+}
+function parseSteps(raw){
+  const empty={glow:[],timer:[],cities:[],door:0,age:0,queue:0};
+  if(!raw)return empty;
+  let value;
+  try{value=JSON.parse(raw)}catch(error){console.warn('Сохранённые этапы повреждены; загружены доступные значения.',error);return empty}
+  if(!value||typeof value!=='object'||Array.isArray(value))return empty;
+  const picked=(items,allowed)=>allowed.filter(item=>Array.isArray(items)&&items.includes(item));
+  const count=(number,max)=>Number.isInteger(number)?Math.max(0,Math.min(max,number)):0;
+  return{
+    glow:picked(value.glow,STEP_GLOW),
+    timer:picked(value.timer,STEP_TIMER),
+    cities:picked(value.cities,STEP_CITIES),
+    door:count(value.door,4),
+    age:count(value.age,4),
+    queue:count(value.queue,4)
+  };
+}
+function mergeSteps(a,b){
+  const join=(x,y)=>[...new Set([...x,...y])];
+  return{
+    glow:join(a.glow,b.glow).filter(item=>STEP_GLOW.includes(item)),
+    timer:join(a.timer,b.timer).filter(item=>STEP_TIMER.includes(item)),
+    cities:join(a.cities,b.cities).filter(item=>STEP_CITIES.includes(item)),
+    door:Math.max(a.door,b.door),
+    age:Math.max(a.age,b.age),
+    queue:Math.max(a.queue,b.queue)
+  };
+}
+let STEPS=parseSteps(storageGet(STEP_KEY));
 
 let done = false, albumOut = false, lastS = -1, previewState = '';
 const cdE = ['cd-d', 'cd-h', 'cd-m', 'cd-s'].map($), c2 = $('cd2'), qe = $('qeta');
@@ -149,6 +194,7 @@ function applyReveal() {
   if (allDates) allDates.hidden = true;
   armedUntil = 0;
   if (PRE_RELEASE_OVS.has(prevOv)) closeOv();
+  else if (prevOv === 'journal') renderJ();
 }
 
 function applyAlbum() {
@@ -220,7 +266,7 @@ const jokes=[
 let ji=0;document.getElementById('again').addEventListener('click',()=>{document.getElementById('meme').innerHTML=jokes[ji++%jokes.length]});
 
 // вход: оторвать контрольный талон от билета
-const gate=$('gate');let seen=false;try{seen=localStorage.getItem('yg_seen')==='1'}catch(_){}
+const gate=$('gate'),seen=storageGet('yg_seen')==='1';
 function makeBc(el,k,n=+el.dataset.n){let x=0,h='',q=k*7919;const r=()=>(q=q*16807%2147483647)/2147483647;
  while(x<n*3){const w=1+Math.floor(r()*3.4);h+='<rect x="'+x+'" width="'+w+'" height="36"/>';x+=w+1+Math.floor(r()*3)}
  el.innerHTML='<svg viewBox="0 0 '+x+' 36" preserveAspectRatio="none" fill="#141414" aria-hidden="true">'+h+'</svg>'}
@@ -230,10 +276,11 @@ function rip(){try{const A=new(window.AudioContext||window.webkitAudioContext)()
 const lockEls=[$('top'),document.querySelector('footer')];
 if(seen&&location.hash!=='#gate'){gate.remove();document.documentElement.classList.remove('gated')}else{document.documentElement.classList.add('gated');lockEls.forEach(e=>e.inert=true);$('gateBtn').focus({preventScroll:true});
  document.querySelectorAll('#gate .bc').forEach((el,k)=>makeBc(el,k+3));
- const tix=$('tix'),enter=()=>{if(tix.classList.contains('tear'))return;try{localStorage.setItem('yg_seen','1')}catch(_){}
+ const tix=$('tix'),enter=(persist=true)=>{if(tix.classList.contains('tear'))return;if(persist)storageSet('yg_seen','1');
   const r=matchMedia('(prefers-reduced-motion:reduce)').matches;tix.classList.add('tear');gate.classList.add('open');rip();navigator.vibrate&&navigator.vibrate(30);
   setTimeout(()=>tix.classList.add('leave'),r?0:1200);setTimeout(()=>gate.classList.add('out'),r?0:1400);
   setTimeout(()=>{gate.remove();lockEls.forEach(e=>e.inert=false);document.documentElement.classList.remove('gated')},r?300:2100)};
+ syncGate=()=>enter(false);
  tix.addEventListener('click',enter)}
 // туман над фразой в «Инфо»
 const dz=$('dossier'),dp=$('fogtext');
@@ -241,8 +288,8 @@ if(dz&&dp){dp.innerHTML=dp.textContent.trim().split(' ').map((w,i)=>'<span style
 const clearFog=()=>{if(done||dz.classList.contains('clear'))return;dz.classList.add('clear');found('fog');$('dst').textContent='Доступ открыт';dz.setAttribute('aria-label','Текст открыт');dz.style.cursor='default'};
 dz.addEventListener('click',clearFog);dz.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();clearFog()}})}
 // светящиеся слова в карточках → «уведомление» сверху
-const glowSeen=new Set();
-document.querySelectorAll('.hint').forEach(b=>b.addEventListener('click',()=>{if(done)return;say(b.dataset.who,b.dataset.hint);glowSeen.add(b.dataset.who);if(glowSeen.size>=2)found('glow')}));
+const glowSeen=new Set(STEPS.glow);
+document.querySelectorAll('.hint').forEach(b=>b.addEventListener('click',()=>{if(done)return;say(b.dataset.who,b.dataset.hint);glowSeen.add(b.dataset.who);STEPS.glow=[...glowSeen];persistSteps();if(glowSeen.size>=2)found('glow')}));
 // пасхалка: после «Все даты» быстро долистать список до конца → «32.12 — Твой диван» на пару секунд
 let armedUntil=0;const allDates=document.querySelector('.hero__cta a[href="#dates"]');
 allDates&&allDates.addEventListener('click',()=>{if(!done)armedUntil=Date.now()+9000});
@@ -265,12 +312,13 @@ function say(who,txt){
  requestAnimationFrame(()=>requestAnimationFrame(()=>el.classList.add('on')));
  el._t=setTimeout(()=>bye(el),4200);
  [...stack.children].filter(e=>!e._gone).slice(3).forEach(bye)}
+showStorageWarning=()=>{if(!storageProblem||storageWarningShown)return;storageWarningShown=true;say('СОХРАНЕНИЕ','Браузер не сохранил прогресс. Он останется только до закрытия этой вкладки.')};
 // 1) тап по таймеру — во что превращается оставшееся время
 const eq=[m=>'≈ '+Math.round(m/3).toLocaleString('ru')+' треков по 3 минуты',m=>'≈ '+Math.round(m/22).toLocaleString('ru')+' серий сериала',m=>'≈ '+Math.round(m/480).toLocaleString('ru')+' ночей сна',m=>'≈ '+Math.round(m/1440*5/7)+' рабочих дней'];let ei=0;
-const seenT=new Set(),cg=$('cdgrid');cg&&cg.addEventListener('click',()=>{if(done)return;const k=ei++%eq.length;seenT.add(k);say('ТАЙМЕР',eq[k]((START-now())/6e4));if(seenT.size===eq.length)found('timer')});
+const seenT=new Set(STEPS.timer),cg=$('cdgrid');cg&&cg.addEventListener('click',()=>{if(done)return;while(ei<eq.length&&seenT.has(ei))ei++;const k=ei<eq.length?ei++:0;seenT.add(k);STEPS.timer=[...seenT];persistSteps();say('ТАЙМЕР',eq[k]((START-now())/6e4));if(seenT.size===eq.length)found('timer')});
 // 2) sold out нажимают снова и снова
 const so=['Sold out. Agotado.','Серьёзно, билетов нет.','Ты вообще читаешь?','Ещё раз — и встанешь в очередь.'];let sc=0;
-list.addEventListener('click',e=>{if(done||!e.target.closest('.is-off'))return;if(sc>=so.length){sc=0;openOv('queue');return}say('КАССА',so[sc++])});
+list.addEventListener('click',e=>{if(done||!e.target.closest('.is-off'))return;if(sc>=so.length){sc=0;openOv('queue');return}say('КАССА',so[sc++]);if(!FOUND.queue){STEPS.queue=sc;persistSteps()}});
 // 3) слова с клавиатуры
 let kb='';const KW={yarmaley:['yarmaley','Ты набрал моё имя. Смело.'],vrncc:['vrncc','Пенза передаёт привет.'],penza:['vrncc','Из Пензы — в большой мир.'],rofl:['ТУР','Рофл будет 21.12. Ждём.'],martini:['АЛЬБОМ','martini — один из треков альбома.']};
 addEventListener('keydown',e=>{if(done||e.key.length!==1)return;kb=(kb+e.key.toLowerCase()).slice(-10);for(const k in KW)if(kb.endsWith(k)){say(KW[k][0],KW[k][1]);kb=''}});
@@ -303,9 +351,9 @@ function guestsRun(){guestsStop();const ul=$('glist');let c=0;ul.innerHTML='';$(
  GUESTS.forEach((g,i)=>gT.push(setTimeout(()=>{const li=document.createElement('li'),a=document.createElement('i'),b=document.createElement('span');a.textContent=g[0];b.textContent=g[1];if(g[0]==='✓'){li.className='ok';c++;$('gcount').textContent=c}li.append(a,b);ul.appendChild(li)},500+i*800)));
  gT.push(setTimeout(()=>{$('gnote').style.opacity=1},500+GUESTS.length*800))}
 const DM=['Заперто.','Точно заперто.','Хм. Мы же писали «открыты всем».','Это временно. До 21.12, 22:00.'];let dn=0;
-function doorReset(){dn=0;const d=$('doorb');d.classList.remove('open','shake');$('dmsg').textContent='Дверь перед тобой. Дёрни за ручку.';$('dh').textContent='Заходи'}
+function doorReset(){dn=FOUND.door?0:STEPS.door;const d=$('doorb');d.classList.remove('open','shake');$('dmsg').textContent=dn?DM[dn-1]:'Дверь перед тобой. Дёрни за ручку.';$('dh').textContent='Заходи'}
 $('doorb').addEventListener('click',()=>{const d=$('doorb');if(d.classList.contains('open'))return;dn++;d.classList.remove('shake');void d.offsetWidth;d.classList.add('shake');
- if(dn>=5){d.classList.add('open');found('door');$('dh').textContent='Открыто';$('dmsg').textContent='Заходи. Внутри пока никого. Приходи 21.12 в 22:00.'}else $('dmsg').textContent=DM[dn-1]});
+ if(dn>=5){d.classList.add('open');found('door');$('dh').textContent='Открыто';$('dmsg').textContent='Заходи. Внутри пока никого. Приходи 21.12 в 22:00.'}else{$('dmsg').textContent=DM[dn-1];if(!FOUND.door){STEPS.door=dn;persistSteps()}}});
 makeBc($('scanbc'),9,70);
 document.querySelectorAll('[data-ov]').forEach(el=>{const go=()=>openOv(el.dataset.ov);el.addEventListener('click',go);el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}})});
 ovs.forEach(o=>o.setAttribute('aria-modal','true'));
@@ -333,7 +381,7 @@ addEventListener('keydown',e=>{
 });
 // пасхалка: возрастное ограничение → секьюрити → фейс-контроль
 const AGE=['Стоп. Паспорт с собой?','21+ — это не про рост.','Ладно, на вид тебе есть. Но мы проверим.','Ещё раз нажмёшь — пойдём на фейс-контроль.'];let ai=0;
-document.querySelectorAll('[data-age]').forEach(el=>{const go=()=>{if(done)return;if(ai>=AGE.length){ai=0;openOv('face');return}say('СЕКЬЮРИТИ',AGE[ai++])};
+document.querySelectorAll('[data-age]').forEach(el=>{const go=()=>{if(done)return;if(ai>=AGE.length){ai=0;openOv('face');return}say('СЕКЬЮРИТИ',AGE[ai++]);if(!FOUND.face){STEPS.age=ai;persistSteps()}};
  el.addEventListener('click',go);el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}})});
 // бегущая строка: тянется за пальцем/мышью, потом плавно возвращается к автопрокрутке
 const mqBox=document.querySelector('.marquee'),mqIn=mqBox&&mqBox.firstElementChild;
@@ -384,11 +432,52 @@ const EGGS=[
 ['cities','Города шутят','Строки городов умеют отвечать. Нужно выбрать пять разных.','confetti','Шутки кончились. Города — нет.'],
 ['clocks','Часовые пояса','Посмотри местные дату и время раскрытия в других городах. Нажми на МСК.','ripple','Время — понятие географическое.'],
 ['boarding','Номер досье','Один номер повторяется на билете и в досье. Введи его посланнику — это находка, не пароль.','confetti','Номер принят. Но это ещё не пароль.']];
-const FKEY='yg_found_v3';let FOUND={};try{const stored=JSON.parse(localStorage.getItem(FKEY)||localStorage.getItem('yg_found_v2')||'{}');if(stored&&typeof stored==='object')EGGS.forEach(([id])=>{if(Number.isFinite(stored[id]))FOUND[id]=stored[id]})}catch(_){FOUND={}}
+const FKEY='yg_found_v3';
+function parseFound(raw,key){
+ if(!raw)return{};
+ try{const value=JSON.parse(raw);return value&&typeof value==='object'&&!Array.isArray(value)?value:{}}
+ catch(error){console.warn('Сохранённый журнал повреждён; проверяю доступную резервную запись.',key,error);return{}}
+}
+function mergeFound(target,source){
+ let changed=false;
+ EGGS.forEach(([id])=>{if(Number.isFinite(source[id])&&source[id]>(target[id]||0)){target[id]=source[id];changed=true}});
+ if(Number.isFinite(source._done)&&source._done>(target._done||0)){target._done=source._done;changed=true}
+ return changed;
+}
+let FOUND={};
+mergeFound(FOUND,parseFound(storageGet(FKEY),FKEY));
+mergeFound(FOUND,parseFound(storageGet('yg_found_v2'),'yg_found_v2'));
+function persistFound(){
+ const raw=storageGet(FKEY);
+ mergeFound(FOUND,parseFound(raw,FKEY));
+ const value=JSON.stringify(FOUND);
+ if(raw!==value)storageSet(FKEY,value);
+}
 const FN=()=>EGGS.filter(e=>FOUND[e[0]]).length;
-function found(id){if(done)return;const e=EGGS.find(x=>x[0]===id);if(!e||FOUND[id])return;FOUND[id]=Date.now();const n=FN(),T=EGGS.length,all=n===T;if(all)FOUND._done=Date.now();
- try{localStorage.setItem(FKEY,JSON.stringify(FOUND))}catch(_){}
+function found(id){if(done)return;const e=EGGS.find(x=>x[0]===id);if(!e)return;mergeFound(FOUND,parseFound(storageGet(FKEY),FKEY));if(FOUND[id])return;FOUND[id]=Date.now();const n=FN(),T=EGGS.length,all=n===T;if(all)FOUND._done=Date.now();
+ persistFound();
  updJ();setTimeout(()=>{if(done)return;fx(all?{t:'Все пасхалки найдены',l:'Пароль открыт — загляни в журнал.',k:'confetti',n,T}:{t:e[1],l:e[4],k:e[3],n,T,first:n===1})},350)}
+function restoreFog(){
+ if(!FOUND.fog||!dz)return;
+ dz.classList.add('clear');$('dst').textContent='Доступ открыт';dz.setAttribute('aria-label','Текст открыт');dz.style.cursor='default';
+}
+function syncProgressFromStore(){
+ glowSeen.clear();STEPS.glow.forEach(value=>glowSeen.add(value));
+ seenT.clear();STEPS.timer.forEach(value=>seenT.add(value));
+ seenC.clear();STEPS.cities.forEach(value=>seenC.add(value));
+ ei=0;while(ei<eq.length&&seenT.has(ei))ei++;
+ if(!FOUND.door)dn=STEPS.door;
+ if(!FOUND.face)ai=STEPS.age;
+ if(!FOUND.queue)sc=STEPS.queue;
+}
+function persistSteps(){
+ const raw=storageGet(STEP_KEY);
+ STEPS=mergeSteps(STEPS,parseSteps(raw));
+ const value=JSON.stringify(STEPS);
+ if(raw!==value)storageSet(STEP_KEY,value);
+ syncProgressFromStore();
+}
+restoreFog();
 // пароль для посланника хранится в base64; ЗАМЕНИТЬ при необходимости
 const PW=atob('c2V4dXJpdHlvbmU=');
 const nrm=s=>s.toLowerCase().replace(/ё/g,'е').replace(/[^а-яa-z0-9]/g,''),ISL=ch=>/[а-яёa-z0-9]/i.test(ch);
@@ -410,12 +499,15 @@ function renderP(){const T=EGGS.length,n=FN(),mask=EGGS.reduce((m,e,i)=>m+(FOUND
  $('ptime').textContent=new Date(ts).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
  makeBc($('pbc'),(mask%9973)+7,60);return code}
 $('pnick').addEventListener('input',renderP);
+const savedNick=storageGet(NICK_KEY);
+if(savedNick!==null)$('pnick').value=savedNick.slice(0,16);
+$('pnick').addEventListener('input',()=>storageSet(NICK_KEY,$('pnick').value.slice(0,16)));
 $('pcopy').addEventListener('click',()=>{const c=renderP(),no=()=>say('ПРОПУСК','Не вышло скопировать — сделай скриншот.');
  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(c).then(()=>say('ПРОПУСК','Код скопирован. Отправь его посланнику.'),no);else no()});
 // вход к посланнику по паролю
 const BADM=['Неверно.','Посланник молчит.','Подсказка: слова нужно заслужить. Загляни в журнал находок.'];let bad=0;
 const MKEY='yg_messenger_unlocked_v1';let messengerUnlocked=false;
-try{messengerUnlocked=localStorage.getItem(MKEY)==='1'}catch(error){console.warn('Не удалось прочитать сохранённый доступ к посланнику.',error)}
+messengerUnlocked=storageGet(MKEY)==='1';
 function showMessengerAccess(message){$('pwmsg').textContent=message;$('pwform').hidden=true;$('pwhelp').hidden=true;$('pwintro').hidden=true;$('pwgo').href=TG_DM_URL;$('pwgo').hidden=false}
 function msgrReset(){bad=0;$('pw').value='';$('pw').classList.remove('bad');$('pwmsg').textContent='';$('pwgo').hidden=true;
  if(messengerUnlocked){showMessengerAccess('Доступ уже открыт. Посланник на связи.');return}
@@ -426,8 +518,8 @@ $('pwform').addEventListener('submit',e=>{e.preventDefault();const i=$('pw'),v=n
  if(FN()!==EGGS.length){$('pwmsg').textContent='Сначала собери все 18 находок. Пароль откроется в журнале.';return}
  if(v&&v===nrm(PW)){
   let message='Доступ разрешён. Посланник на связи.';
-  try{localStorage.setItem(MKEY,'1');messengerUnlocked=true}
-  catch(error){messengerUnlocked=true;message='Доступ открыт, но браузер не сохранил его. При следующем открытии пароль понадобится снова.';console.warn('Не удалось сохранить доступ к посланнику.',error)}
+  const saved=storageSet(MKEY,'1');messengerUnlocked=true;
+  if(!saved)message='Доступ открыт, но браузер не сохранил его. При следующем открытии пароль понадобится снова.';
   showMessengerAccess(message);i.blur();window.open(TG_DM_URL,'_blank','noopener')
  }else{bad++;i.classList.remove('bad');void i.offsetWidth;i.classList.add('bad');$('pwmsg').textContent=BADM[Math.min(bad-1,BADM.length-1)]}});
 // новые пасхалки: кассета (долгое нажатие), шутки городов, дно страницы
@@ -436,9 +528,10 @@ const vfx=document.createElement('div');vfx.className='vhsfx';document.body.appe
  nm.addEventListener('pointerdown',e=>{if(done)return;sx=e.clientX;sy=e.clientY;cancel();t=setTimeout(()=>{t=0;if(done)return;document.documentElement.classList.add('vhs');say('YARMALEY','Нашёл кассету. Перемотка закончена.');found('vhs');setTimeout(()=>document.documentElement.classList.remove('vhs'),5000)},1200)});
  nm.addEventListener('pointermove',e=>{if(t&&Math.hypot(e.clientX-sx,e.clientY-sy)>12)cancel()});
  ['pointerup','pointercancel','pointerleave'].forEach(ev=>nm.addEventListener(ev,cancel))})();
-const CJ={Пенза:'Домашний концерт. Билеты — у мамы.',Мехико:'Тако будет. Сет-лист пока секретный.',Вена:'Вальс включим. Но только в бэкстейдже.',Бухарест:'Дракулу не обещаем. Бит — да.',София:'Город красивый, а наш диван всё равно ближе.',Каир:'Пирамиды большие. Бас тоже.',Рига:'Бальзам и бит. Дальше по обстановке.','Тель-Авив':'Море рядом, а нам опять на саундчек.',Токио:'Джетлаг уже в лайнапе.'},seenC=new Set();
-list.addEventListener('click',e=>{if(done)return;const r=e.target.closest('.row');if(!r||e.target.closest('a,.is-off')||!CJ[r.dataset.city])return;const c=r.dataset.city;say('ТУР',c+': '+CJ[c]);seenC.add(c);if(seenC.size>=5)found('cities')});
+const CJ={Пенза:'Домашний концерт. Билеты — у мамы.',Мехико:'Тако будет. Сет-лист пока секретный.',Вена:'Вальс включим. Но только в бэкстейдже.',Бухарест:'Дракулу не обещаем. Бит — да.',София:'Город красивый, а наш диван всё равно ближе.',Каир:'Пирамиды большие. Бас тоже.',Рига:'Бальзам и бит. Дальше по обстановке.','Тель-Авив':'Море рядом, а нам опять на саундчек.',Токио:'Джетлаг уже в лайнапе.'},seenC=new Set(STEPS.cities);
+list.addEventListener('click',e=>{if(done)return;const r=e.target.closest('.row');if(!r||e.target.closest('a,.is-off')||!CJ[r.dataset.city])return;const c=r.dataset.city;say('ТУР',c+': '+CJ[c]);seenC.add(c);STEPS.cities=[...seenC];persistSteps();if(seenC.size>=5)found('cities')});
 let bt=0,btDone=false;new IntersectionObserver(([e])=>{clearTimeout(bt);if(e.isIntersecting&&!btDone&&!done)bt=setTimeout(()=>{if(done)return;btDone=true;say('ТУР','Ты дошёл до дна. Мы тоже.')},4000)},{threshold:.9}).observe(document.querySelector('footer .wrap>small'));
+syncProgressFromStore();
 updJ();
 // ===== эффект «пасхалка найдена» =====
 const fxEl=$('fx'),fxQ=[];let fxBusy=false,fxT=0;
@@ -462,3 +555,20 @@ const tracklistImage=document.querySelector('#tracklist .tracklist-photo img');
 tracklistImage&&tracklistImage.addEventListener('contextmenu',e=>e.preventDefault());
 showOv(ovId());
 if(done)applyReveal();if(albumOut)applyAlbum();
+showStorageWarning();
+addEventListener('storage',e=>{
+ if(e.key==='yg_seen'&&e.newValue==='1')syncGate();
+ if(e.key===FKEY||e.key==='yg_found_v2'){
+  if(mergeFound(FOUND,parseFound(e.newValue,e.key))){
+   persistFound();syncProgressFromStore();restoreFog();updJ();
+   if(prevOv==='pass')renderP();
+   if(prevOv==='msgr')msgrReset();
+  }
+ }
+ if(e.key===STEP_KEY&&e.newValue!==null){
+  const before=JSON.stringify(STEPS);STEPS=mergeSteps(STEPS,parseSteps(e.newValue));syncProgressFromStore();
+  if(prevOv==='door'&&before!==JSON.stringify(STEPS))doorReset();
+ }
+ if(e.key===MKEY&&e.newValue==='1'){messengerUnlocked=true;if(prevOv==='msgr')msgrReset()}
+ if(e.key===NICK_KEY&&e.newValue!==null&&document.activeElement!==$('pnick'))$('pnick').value=e.newValue.slice(0,16);
+});
