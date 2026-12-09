@@ -30,8 +30,8 @@ T.forEach(t=>{
 });
 
 // Две независимые временные точки (московское время, UTC+3)
-// START — раскрытие Испании: 21.12.2026 00:00 МСК = 20.12.2026 21:00 UTC
-const START = Date.UTC(2026, 11, 20, 21, 0, 0);
+// START — раскрытие Испании: 21.12.2026 22:00 МСК = 21.12.2026 19:00 UTC
+const START = Date.UTC(2026, 11, 21, 19, 0, 0);
 // ALBUM_AT — выход альбома: 25.12.2026 00:00 МСК = 24.12.2026 21:00 UTC
 const ALBUM_AT = Date.UTC(2026, 11, 24, 21, 0, 0);
 
@@ -302,10 +302,10 @@ function guestsStop(){gT.forEach(clearTimeout);gT=[]}
 function guestsRun(){guestsStop();const ul=$('glist');let c=0;ul.innerHTML='';$('gcount').textContent='0';$('gnote').style.opacity=0;
  GUESTS.forEach((g,i)=>gT.push(setTimeout(()=>{const li=document.createElement('li'),a=document.createElement('i'),b=document.createElement('span');a.textContent=g[0];b.textContent=g[1];if(g[0]==='✓'){li.className='ok';c++;$('gcount').textContent=c}li.append(a,b);ul.appendChild(li)},500+i*800)));
  gT.push(setTimeout(()=>{$('gnote').style.opacity=1},500+GUESTS.length*800))}
-const DM=['Заперто.','Точно заперто.','Хм. Мы же писали «открыты всем».','Это временно. До 21.12.'];let dn=0;
+const DM=['Заперто.','Точно заперто.','Хм. Мы же писали «открыты всем».','Это временно. До 21.12, 22:00.'];let dn=0;
 function doorReset(){dn=0;const d=$('doorb');d.classList.remove('open','shake');$('dmsg').textContent='Дверь перед тобой. Дёрни за ручку.';$('dh').textContent='Заходи'}
 $('doorb').addEventListener('click',()=>{const d=$('doorb');if(d.classList.contains('open'))return;dn++;d.classList.remove('shake');void d.offsetWidth;d.classList.add('shake');
- if(dn>=5){d.classList.add('open');found('door');$('dh').textContent='Открыто';$('dmsg').textContent='Заходи. Внутри пока никого. Приходи 21.12.'}else $('dmsg').textContent=DM[dn-1]});
+ if(dn>=5){d.classList.add('open');found('door');$('dh').textContent='Открыто';$('dmsg').textContent='Заходи. Внутри пока никого. Приходи 21.12 в 22:00.'}else $('dmsg').textContent=DM[dn-1]});
 makeBc($('scanbc'),9,70);
 document.querySelectorAll('[data-ov]').forEach(el=>{const go=()=>openOv(el.dataset.ov);el.addEventListener('click',go);el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}})});
 ovs.forEach(o=>o.setAttribute('aria-modal','true'));
@@ -393,7 +393,7 @@ function found(id){if(done)return;const e=EGGS.find(x=>x[0]===id);if(!e||FOUND[i
 const PW=atob('c2V4dXJpdHlvbmU=');
 const nrm=s=>s.toLowerCase().replace(/ё/g,'е').replace(/[^а-яa-z0-9]/g,''),ISL=ch=>/[а-яёa-z0-9]/i.test(ch);
 function updJ(){set($('jlink'),'Журнал находок · '+FN()+'/'+EGGS.length);if(prevOv==='journal')renderJ()}
-function renderJ(){const n=FN(),T=EGGS.length;$('jdead').textContent=done?'Охота завершена. Журнал остаётся на память.':'Охота идёт до 21.12, 00:00 по Москве.';$('jnum').textContent=n+' / '+T;$('jbar').style.width=n/T*100+'%';
+function renderJ(){const n=FN(),T=EGGS.length;$('jdead').textContent=done?'Охота завершена. Журнал остаётся на память.':'Охота идёт до 21.12, 22:00 по Москве.';$('jnum').textContent=n+' / '+T;$('jbar').style.width=n/T*100+'%';
  const ul=$('jlist');ul.innerHTML='';
  EGGS.forEach((e,i)=>{const ok=!!FOUND[e[0]],li=document.createElement('li'),a=document.createElement('i'),d=document.createElement('div'),b=document.createElement('b'),s=document.createElement('small');
   li.className=ok?'ok':'';a.textContent=ok?'✓':String(i+1);b.textContent=ok?e[1]:'???';s.textContent=ok?'найдено':e[2];d.append(b,s);li.append(a,d);ul.appendChild(li)});
